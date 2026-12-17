@@ -27,6 +27,11 @@ class MultiEnv(env.Env):
   dies is terminated and removed from the world at the end of the step. The
   episode is over once env.agents is empty.
 
+  The events entry of each info lists what happened to the agent during the
+  step in order: damage with its source (zombie, arrow, lava, hunger, thirst,
+  fatigue, or the agent that hit it), items received from other agents, and
+  achievements with how often they were achieved.
+
   With give=True, the action space is extended by give_<item> actions that
   hand one unit of an item to the player being faced. With friendly_fire=True,
   the do action damages the player being faced.
@@ -51,6 +56,7 @@ class MultiEnv(env.Env):
     self._agent_players = None
     self._agent_last_health = None
     self._agent_unlocked = None
+    self._agent_achievements = None
 
   @property
   def action_space(self):
@@ -80,6 +86,7 @@ class MultiEnv(env.Env):
         player.tint = TINTS[index % len(TINTS)]
       player.agent = agent
       player.friendly_fire = self._friendly_fire
+      player.events = []
       self._world.add(player)
       self._agent_players[agent] = player
     self._players = list(self._agent_players.values())
@@ -93,6 +100,9 @@ class MultiEnv(env.Env):
     self._agent_last_health = {
         agent: player.health for agent, player in self._agent_players.items()}
     self._agent_unlocked = {agent: set() for agent in self.possible_agents}
+    self._agent_achievements = {
+        agent: player.achievements.copy()
+        for agent, player in self._agent_players.items()}
     return {agent: self._agent_obs(agent) for agent in self.agents}
 
   def step(self, actions):
@@ -106,6 +116,7 @@ class MultiEnv(env.Env):
       if action not in self._actions:
         raise ValueError(f'Unknown action {action} for {agent}.')
       self._agent_players[agent].action = action
+      self._agent_players[agent].events = []
     for obj in self._update_order():
       if isinstance(obj, objects.Player) and obj.health <= 0:
         continue
@@ -144,6 +155,7 @@ class MultiEnv(env.Env):
           'daylight': float(self._world.daylight),
           'step': self._step,
           'reward': reward,
+          'events': self._events(agent),
       }
       rewards[agent] = reward if self._reward else 0.0
     for agent in acting:
@@ -181,6 +193,18 @@ class MultiEnv(env.Env):
     (x, y), (w, h) = border, view.shape[:2]
     canvas[x: x + w, y: y + h] = view
     return canvas.transpose((1, 0, 2))
+
+  def _events(self, agent):
+    player = self._agent_players[agent]
+    events = list(player.events)
+    previous = self._agent_achievements[agent]
+    for name, count in player.achievements.items():
+      if count > previous[name]:
+        events.append({
+            'type': 'achievement', 'name': name,
+            'amount': count - previous[name]})
+    self._agent_achievements[agent] = player.achievements.copy()
+    return events
 
   def _agent_obs(self, agent):
     return self.render_agent(agent)

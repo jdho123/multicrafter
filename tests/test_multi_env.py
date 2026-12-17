@@ -306,3 +306,85 @@ def test_daylight_and_step():
     daylight.append(infos['agent_0']['daylight'])
   assert all(0 <= x <= 1 for x in daylight)
   assert min(daylight) < 0.1 and max(daylight) > 0.9
+
+
+def _events(infos, agent, kind):
+  return [x for x in infos[agent]['events'] if x['type'] == kind]
+
+
+def test_events_explain_health_loss():
+  env = crafter.MultiEnv(n_agents=4, seed=0, length=1000)
+  random = np.random.RandomState(0)
+  env.reset()
+  health = {agent: 9 for agent in env.agents}
+  sources = set()
+  while env.agents:
+    actions = {a: random.randint(0, 17) for a in env.agents}
+    _, _, _, _, infos = env.step(actions)
+    for agent, info in infos.items():
+      after = info['inventory']['health']
+      damage = sum(x['amount'] for x in _events(infos, agent, 'damage'))
+      sources |= {x['source'] for x in _events(infos, agent, 'damage')}
+      # Health can regenerate by at most one point in the same step.
+      assert health[agent] - after in (damage, damage - 1)
+      health[agent] = after
+  assert sources and sources <= {
+      'zombie', 'arrow', 'lava', 'hunger', 'thirst', 'fatigue'}
+
+
+def test_damage_event_sources():
+  env = crafter.MultiEnv(n_agents=2, seed=0, friendly_fire=True)
+  env.reset()
+  a, b = _face_each_other(env)
+  a.inventory['wood_sword'] = 1
+  _, _, _, _, infos = env.step({'agent_0': 'do'})
+  assert _events(infos, 'agent_1', 'damage') == [
+      {'type': 'damage', 'amount': 2, 'source': 'agent_0'}]
+  assert infos['agent_0']['events'] == []
+  b.damage(3, 'zombie')
+  b.inventory['food'] = 0
+  b._recover = -15
+  _, _, _, _, infos = env.step({})
+  assert _events(infos, 'agent_1', 'damage') == [
+      {'type': 'damage', 'amount': 1, 'source': 'hunger'}]
+  b.damage(9, 'arrow')  # Damage is capped by the remaining health.
+  assert b.events[-1] == {'type': 'damage', 'amount': 3, 'source': 'arrow'}
+
+
+def test_lava_event():
+  env = crafter.MultiEnv(n_agents=2, seed=0)
+  env.reset()
+  a, _ = _face_each_other(env)
+  env._world[40, 39] = 'lava'
+  _, _, terminated, _, infos = env.step({'agent_0': 'move_up'})
+  assert terminated['agent_0']
+  assert _events(infos, 'agent_0', 'damage') == [
+      {'type': 'damage', 'amount': 9, 'source': 'lava'}]
+
+
+def test_received_and_achievement_events():
+  env = crafter.MultiEnv(n_agents=2, seed=0, give=True)
+  env.reset()
+  a, b = _face_each_other(env)
+  a.inventory['wood'] = 1
+  _, _, _, _, infos = env.step({'agent_0': 'give_wood'})
+  assert _events(infos, 'agent_1', 'received') == [
+      {'type': 'received', 'item': 'wood', 'amount': 1, 'source': 'agent_0'}]
+  env._world[40, 39] = 'tree'
+  a.facing = (0, -1)
+  _, _, _, _, infos = env.step({'agent_0': 'do'})
+  assert _events(infos, 'agent_0', 'achievement') == [
+      {'type': 'achievement', 'name': 'collect_wood', 'amount': 1}]
+  env._world[40, 39] = 'tree'  # Collecting turns the tree into grass.
+  _, _, _, _, infos = env.step({'agent_0': 'do'})
+  assert _events(infos, 'agent_0', 'achievement') == [
+      {'type': 'achievement', 'name': 'collect_wood', 'amount': 1}]
+  _, _, _, _, infos = env.step({})
+  assert infos['agent_0']['events'] == []
+
+
+def test_single_agent_env_records_no_events():
+  env = crafter.Env(seed=0)
+  env.reset()
+  env._player.damage(1, 'zombie')
+  assert env._player.events is None and env._player.health == 8

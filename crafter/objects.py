@@ -29,6 +29,9 @@ class Object:
   def health(self, value):
     self.inventory['health'] = max(0, value)
 
+  def damage(self, amount, source):
+    self.health -= amount
+
   @property
   def all_dirs(self):
     return ((-1, 0), (+1, 0), (0, -1), (0, +1))
@@ -92,6 +95,8 @@ class Player(Object):
     self.tint = None
     # Whether interacting with another player damages them.
     self.friendly_fire = False
+    # Set to a list by the environment to record what happens to the player.
+    self.events = None
     self._last_health = self.health
     self._hunger = 0
     self._thirst = 0
@@ -112,6 +117,13 @@ class Player(Object):
   @property
   def walkable(self):
     return constants.walkable + ['lava']
+
+  def damage(self, amount, source):
+    before = self.health
+    self.health -= amount
+    if self.events is not None and self.health < before:
+      self.events.append({
+          'type': 'damage', 'amount': before - self.health, 'source': source})
 
   def update(self):
     target = (self.pos[0] + self.facing[0], self.pos[1] + self.facing[1])
@@ -183,7 +195,9 @@ class Player(Object):
       self.health += 1
     if self._recover < -15:
       self._recover = 0
-      self.health -= 1
+      # Name the first necessity that is missing.
+      causes = ('hunger', 'thirst', 'fatigue')
+      self.damage(1, causes[necessities.index(False)])
 
   def _wake_up_when_hurt(self):
     if self.health < self._last_health:
@@ -195,7 +209,7 @@ class Player(Object):
     self.facing = directions[direction]
     self.move(self.facing)
     if self.world[self.pos][0] == 'lava':
-      self.health = 0
+      self.damage(self.health, 'lava')
 
   def _do_object(self, obj):
     damage = max([
@@ -205,7 +219,7 @@ class Player(Object):
         self.inventory['iron_sword'] and 5,
     ])
     if isinstance(obj, Player) and self.friendly_fire:
-      obj.health -= damage
+      obj.damage(damage, getattr(self, 'agent', None) or 'player')
     if isinstance(obj, Plant):
       if obj.ripe:
         obj.grown = 0
@@ -278,6 +292,10 @@ class Player(Object):
       return
     self.inventory[name] -= 1
     obj.inventory[name] += 1
+    if obj.events is not None:
+      obj.events.append({
+          'type': 'received', 'item': name, 'amount': 1,
+          'source': getattr(self, 'agent', None) or 'player'})
 
   def _make(self, name):
     nearby, _ = self.world.nearby(self.pos, 1)
@@ -339,7 +357,7 @@ class Zombie(Object):
           damage = 7
         else:
           damage = 2
-        target.health -= damage
+        target.damage(damage, 'zombie')
         self.cooldown = 5
 
 
@@ -405,7 +423,7 @@ class Arrow(Object):
     target = self.pos + self.facing
     material, obj = self.world[target]
     if obj:
-      obj.health -= 2
+      obj.damage(2, 'arrow')
       self.world.remove(self)
     elif material not in self.walkable:
       self.world.remove(self)
