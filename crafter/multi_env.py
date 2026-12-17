@@ -12,6 +12,10 @@ TINTS = [
     (255, 160, 32), (64, 255, 224), (255, 96, 192), (255, 255, 255),
 ]
 
+# Items that players can hand to the player they are facing.
+GIVE_ITEMS = [
+    name for name in constants.items if name not in ('health', 'energy')]
+
 
 class MultiEnv(env.Env):
 
@@ -22,22 +26,39 @@ class MultiEnv(env.Env):
   by step() contain the agents that were alive before the step. An agent that
   dies is terminated and removed from the world at the end of the step. The
   episode is over once env.agents is empty.
+
+  With give=True, the action space is extended by give_<item> actions that
+  hand one unit of an item to the player being faced. With friendly_fire=True,
+  the do action damages the player being faced.
   """
 
   def __init__(
       self, n_agents=2, area=(64, 64), view=(9, 9), size=(64, 64),
-      reward=True, length=10000, seed=None, spawn='cluster'):
+      reward=True, length=10000, seed=None, spawn='cluster', give=False,
+      friendly_fire=False):
     super().__init__(area, view, size, reward, length, seed)
     assert n_agents >= 1, n_agents
     assert spawn in ('cluster', 'scattered'), spawn
     self._n_agents = n_agents
     self._spawn = spawn
+    self._friendly_fire = friendly_fire
+    self._actions = list(constants.actions)
+    if give:
+      self._actions += [f'give_{name}' for name in GIVE_ITEMS]
     self._global_view = engine.GlobalView(self._world, self._textures)
     self.possible_agents = [f'agent_{i}' for i in range(n_agents)]
     self.agents = []
     self._agent_players = None
     self._agent_last_health = None
     self._agent_unlocked = None
+
+  @property
+  def action_space(self):
+    return env.DiscreteSpace(len(self._actions))
+
+  @property
+  def action_names(self):
+    return self._actions
 
   @property
   def n_agents(self):
@@ -58,6 +79,7 @@ class MultiEnv(env.Env):
       if self._n_agents > 1:
         player.tint = TINTS[index % len(TINTS)]
       player.agent = agent
+      player.friendly_fire = self._friendly_fire
       self._world.add(player)
       self._agent_players[agent] = player
     self._players = list(self._agent_players.values())
@@ -80,8 +102,8 @@ class MultiEnv(env.Env):
     for agent in acting:
       action = actions.get(agent, 'noop')
       if not isinstance(action, str):
-        action = constants.actions[action]
-      if action not in constants.actions:
+        action = self._actions[action]
+      if action not in self._actions:
         raise ValueError(f'Unknown action {action} for {agent}.')
       self._agent_players[agent].action = action
     for obj in self._update_order():

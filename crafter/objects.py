@@ -90,6 +90,8 @@ class Player(Object):
     self.sleeping = False
     # Optional RGB color blended into the texture to tell players apart.
     self.tint = None
+    # Whether interacting with another player damages them.
+    self.friendly_fire = False
     self._last_health = self.health
     self._hunger = 0
     self._thirst = 0
@@ -134,6 +136,8 @@ class Player(Object):
         self.sleeping = True
     elif action.startswith('place_'):
       self._place(action[len('place_'):], target, material)
+    elif action.startswith('give_'):
+      self._give(action[len('give_'):], obj)
     elif action.startswith('make_'):
       self._make(action[len('make_'):])
     self._update_life_stats()
@@ -200,6 +204,8 @@ class Player(Object):
         self.inventory['stone_sword'] and 3,
         self.inventory['iron_sword'] and 5,
     ])
+    if isinstance(obj, Player) and self.friendly_fire:
+      obj.health -= damage
     if isinstance(obj, Plant):
       if obj.ripe:
         obj.grown = 0
@@ -262,6 +268,16 @@ class Player(Object):
       }[name]
       self.world.add(cls(self.world, target))
     self.achievements[f'place_{name}'] += 1
+
+  def _give(self, name, obj):
+    if not isinstance(obj, Player):
+      return
+    if self.inventory[name] < 1:
+      return
+    if obj.inventory[name] >= constants.items[name]['max']:
+      return
+    self.inventory[name] -= 1
+    obj.inventory[name] += 1
 
   def _make(self, name):
     nearby, _ = self.world.nearby(self.pos, 1)

@@ -201,3 +201,57 @@ def test_actions_by_name_index_and_default():
   assert env.player('agent_0').action == 'noop'
   with pytest.raises(ValueError):
     env.step({'agent_0': 'fly'})
+
+
+def _face_each_other(env):
+  world = env._world
+  a, b = env.player('agent_0'), env.player('agent_1')
+  for pos in [(40, 40), (40, 41)]:
+    world[pos] = 'grass'
+    if world[pos][1]:
+      world.remove(world[pos][1])
+  world.move(a, (40, 40))
+  world.move(b, (40, 41))
+  a.facing = (0, 1)
+  b.facing = (0, -1)
+  return a, b
+
+
+def test_give_actions():
+  env = crafter.MultiEnv(n_agents=2, seed=0, give=True)
+  assert env.action_space.n == len(env.action_names) == 17 + 14
+  assert 'give_food' in env.action_names
+  assert 'give_health' not in env.action_names
+  env.reset()
+  a, b = _face_each_other(env)
+  a.inventory['wood'] = 3
+  env.step({'agent_0': 'give_wood'})
+  assert a.inventory['wood'] == 2 and b.inventory['wood'] == 1
+  env.step({'agent_0': env.action_names.index('give_wood')})
+  assert a.inventory['wood'] == 1 and b.inventory['wood'] == 2
+  b.inventory['stone'] = 9
+  a.inventory['stone'] = 1
+  env.step({'agent_0': 'give_stone'})
+  assert a.inventory['stone'] == 1 and b.inventory['stone'] == 9
+  a.facing = (1, 0)
+  env.step({'agent_0': 'give_wood'})
+  assert a.inventory['wood'] == 1
+
+
+def test_give_is_disabled_by_default():
+  env = crafter.MultiEnv(n_agents=2, seed=0)
+  assert env.action_space.n == 17
+  env.reset()
+  with pytest.raises(ValueError):
+    env.step({'agent_0': 'give_wood'})
+
+
+@pytest.mark.parametrize('friendly_fire', [False, True])
+def test_friendly_fire(friendly_fire):
+  env = crafter.MultiEnv(n_agents=2, seed=0, friendly_fire=friendly_fire)
+  env.reset()
+  a, b = _face_each_other(env)
+  a.inventory['stone_sword'] = 1
+  b._recover = 0
+  env.step({'agent_0': 'do'})
+  assert b.health == (6 if friendly_fire else 9)
