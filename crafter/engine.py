@@ -155,7 +155,33 @@ class Textures:
 
 class GlobalView:
 
-  pass
+  # Renders the whole world from above, for example to watch multiple agents.
+  # Unlike the local view, it does not use the world's random state, so
+  # rendering it does not change the simulation.
+
+  def __init__(self, world, textures):
+    self._world = world
+    self._textures = textures
+    self._area = np.array(self._world.area)
+
+  def __call__(self, unit):
+    unit = np.array(unit)
+    canvas = np.zeros(tuple(self._area * unit) + (3,), np.uint8)
+    for x in range(self._area[0]):
+      for y in range(self._area[1]):
+        texture = self._textures.get(self._world[x, y][0], unit)
+        _draw(canvas, np.array([x, y]) * unit, texture)
+    for obj in self._world.objects:
+      texture = self._textures.get(
+          obj.texture, unit, getattr(obj, 'tint', None))
+      _draw_alpha(canvas, obj.pos * unit, texture)
+    return self._light(canvas, self._world.daylight)
+
+  def _light(self, canvas, daylight):
+    night = np.array(ImageEnhance.Color(
+        Image.fromarray(canvas.astype(np.uint8))).enhance(0.4))
+    night = 0.5 * night + 0.5 * np.array((0, 16, 64))
+    return (daylight * canvas + (1 - daylight) * night).astype(np.uint8)
 
 
 class UncoverView:
