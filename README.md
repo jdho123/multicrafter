@@ -130,9 +130,14 @@ while env.agents:
 - Players act in a random order each step, so no agent always wins a
   contested tile or resource. Runs are reproducible from the seed.
 - Besides the fields of the single-agent info, each info contains `facing`,
-  `sleeping`, the semantic map of the agent's view as `local_semantic`, the
-  creatures and players it can see as `nearby`, and the number of agents
-  still `alive`.
+  `sleeping`, `daylight`, `step`, the semantic map of the agent's view as
+  `local_semantic`, the creatures and players it can see as `nearby`, and the
+  number of agents still `alive`. `env.semantic_names` maps the values of the
+  semantic maps to names.
+- The `events` of each info list what happened to the agent during the step:
+  damage with its source (`zombie`, `arrow`, `lava`, `hunger`, `thirst`,
+  `fatigue`, or the agent that hit it), items received from other agents, and
+  achievements.
 - `env.render()` shows the whole world and `env.render_agent(agent)` shows
   the view of one agent. Players are tinted in different colors.
 
