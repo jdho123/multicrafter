@@ -77,7 +77,7 @@ class Env(BaseClass):
     self._last_health = self._player.health
     self._world.add(self._player)
     self._unlocked = set()
-    worldgen.generate_world(self._world, self._player)
+    worldgen.generate_world(self._world, [self._player])
     return self._obs()
 
   def step(self, action):
