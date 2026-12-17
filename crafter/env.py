@@ -49,6 +49,7 @@ class Env(BaseClass):
         objects.Skeleton, objects.Arrow, objects.Plant])
     self._step = None
     self._player = None
+    self._players = None
     self._last_health = None
     self._unlocked = None
     # Some libraries expect these attributes to be set.
@@ -74,10 +75,11 @@ class Env(BaseClass):
     self._world.reset(seed=hash((self._seed, self._episode)) % (2 ** 31 - 1))
     self._update_time()
     self._player = objects.Player(self._world, center)
+    self._players = [self._player]
     self._last_health = self._player.health
     self._world.add(self._player)
     self._unlocked = set()
-    worldgen.generate_world(self._world, [self._player])
+    worldgen.generate_world(self._world, self._players)
     return self._obs()
 
   def step(self, action):
@@ -85,7 +87,7 @@ class Env(BaseClass):
     self._update_time()
     self._player.action = constants.actions[action]
     for obj in self._world.objects:
-      if self._player.distance(obj) < 2 * max(self._view):
+      if self._near_player(obj, 2 * max(self._view)):
         obj.update()
     if self._step % 10 == 0:
       for chunk, objs in self._world.chunks.items():
@@ -142,12 +144,12 @@ class Env(BaseClass):
     light = self._world.daylight
     self._balance_object(
         chunk, objs, objects.Zombie, 'grass', 6, 0, 0.3, 0.4,
-        lambda pos: objects.Zombie(self._world, pos, [self._player]),
+        lambda pos: objects.Zombie(self._world, pos, self._players),
         lambda num, space: (
             0 if space < 50 else 3.5 - 3 * light, 3.5 - 3 * light))
     self._balance_object(
         chunk, objs, objects.Skeleton, 'path', 7, 7, 0.1, 0.1,
-        lambda pos: objects.Skeleton(self._world, pos, [self._player]),
+        lambda pos: objects.Skeleton(self._world, pos, self._players),
         lambda num, space: (0 if space < 6 else 1, 2))
     self._balance_object(
         chunk, objs, objects.Cow, 'grass', 5, 5, 0.01, 0.1,
@@ -169,11 +171,16 @@ class Env(BaseClass):
       i = random.randint(0, len(xs))
       pos = np.array((xs[i], ys[i]))
       empty = self._world[pos][1] is None
-      away = self._player.distance(pos) >= span_dist
+      away = not self._near_player(pos, span_dist)
       if empty and away:
         self._world.add(ctor(pos))
     elif len(creatures) > int(target_max) and random.uniform() < despawn_prob:
       obj = creatures[random.randint(0, len(creatures))]
-      away = self._player.distance(obj.pos) >= despan_dist
+      away = not self._near_player(obj.pos, despan_dist)
       if away:
         self._world.remove(obj)
+
+  def _near_player(self, target, distance):
+    return any(
+        player.distance(target) < distance
+        for player in self._players if not player.removed)
