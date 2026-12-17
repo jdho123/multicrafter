@@ -291,3 +291,18 @@ def test_semantic_names():
   material = env._world[pos + (1, 0)][0]
   if env._world[pos + (1, 0)][1] is None:
     assert names[info['local_semantic'][5, 3]] == material
+
+
+def test_daylight_and_step():
+  env = crafter.MultiEnv(n_agents=2, seed=0)
+  env.reset()
+  daylight = []
+  for step in range(1, 301):
+    for agent in env.agents:
+      env.player(agent).health = 9  # Survive the night.
+    _, _, _, _, infos = env.step({})
+    assert infos['agent_0']['step'] == step
+    assert infos['agent_0']['daylight'] == infos['agent_1']['daylight']
+    daylight.append(infos['agent_0']['daylight'])
+  assert all(0 <= x <= 1 for x in daylight)
+  assert min(daylight) < 0.1 and max(daylight) > 0.9

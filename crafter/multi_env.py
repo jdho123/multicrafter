@@ -141,6 +141,8 @@ class MultiEnv(env.Env):
           'player_pos': player.pos,
           'facing': tuple(player.facing),
           'sleeping': player.sleeping,
+          'daylight': float(self._world.daylight),
+          'step': self._step,
           'reward': reward,
       }
       rewards[agent] = reward if self._reward else 0.0
