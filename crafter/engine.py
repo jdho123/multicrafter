@@ -130,10 +130,19 @@ class Textures:
       self._originals[filename.stem] = image
       self._textures[(filename.stem, image.shape[:2])] = image
 
-  def get(self, name, size):
+  def get(self, name, size, tint=None):
     if name is None:
       name = 'unknown'
     size = int(size[0]), int(size[1])
+    if tint is not None:
+      tint = tuple(int(x) for x in tint)
+      key = name, size, tint
+      if key not in self._textures:
+        image = self.get(name, size).copy()
+        color = 0.6 * image[..., :3] + 0.4 * np.array(tint)
+        image[..., :3] = color.astype(np.uint8)
+        self._textures[key] = image
+      return self._textures[key]
     key = name, size
     if key not in self._textures:
       image = self._originals[name]
@@ -179,7 +188,8 @@ class LocalView:
       pos = obj.pos - self._center + self._offset
       if not _inside((0, 0), pos, self._grid):
         continue
-      texture = self._textures.get(obj.texture, unit)
+      texture = self._textures.get(
+          obj.texture, unit, getattr(obj, 'tint', None))
       _draw_alpha(canvas, pos * unit, texture)
     canvas = self._light(canvas, self._world.daylight)
     if player.sleeping:

@@ -88,6 +88,8 @@ class Player(Object):
     self.achievements = {name: 0 for name in constants.achievements}
     self.action = 'noop'
     self.sleeping = False
+    # Optional RGB color blended into the texture to tell players apart.
+    self.tint = None
     self._last_health = self.health
     self._hunger = 0
     self._thirst = 0
