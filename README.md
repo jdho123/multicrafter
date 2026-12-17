@@ -43,7 +43,7 @@ Capabilities](https://arxiv.org/pdf/2109.06780.pdf)
 ## Play Yourself
 
 ```sh
-python3 -m pip install crafter  # Install Crafter
+python3 -m pip install git+https://github.com/jdho123/multicrafter  # Install Crafter
 python3 -m pip install pygame   # Needed for human interface
 python3 -m crafter.run_gui      # Start the game
 ```
@@ -73,7 +73,9 @@ python3 -m crafter.run_gui      # Start the game
 
 ## Interface
 
-To install Crafter, run `pip3 install crafter`. The environment follows the
+To install Crafter, run
+`pip3 install git+https://github.com/jdho123/multicrafter`. The package is named
+`multicrafter` and is imported as `crafter`. The environment follows the
 [OpenAI Gym][gym] interface. Observations are images of size (64, 64, 3) and
 outputs are one of 17 categorical actions.
 
