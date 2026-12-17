@@ -1,6 +1,7 @@
 from .env import Env
 from .multi_env import MultiEnv
 from .recorder import Recorder
+from .recorder import MultiRecorder
 
 try:
   import gym

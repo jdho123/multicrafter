@@ -1,3 +1,5 @@
+import json
+
 import numpy as np
 import pytest
 
@@ -255,3 +257,20 @@ def test_friendly_fire(friendly_fire):
   b._recover = 0
   env.step({'agent_0': 'do'})
   assert b.health == (6 if friendly_fire else 9)
+
+
+def test_recorder(tmp_path):
+  env = crafter.MultiEnv(n_agents=2, seed=0, length=20)
+  env = crafter.MultiRecorder(env, tmp_path, agent_videos=True)
+  env.reset()
+  env.player('agent_0').health = 0
+  while env.agents:
+    env.step({agent: 'noop' for agent in env.agents})
+  lines = (tmp_path / 'stats.jsonl').read_text().splitlines()
+  stats = {x['agent']: x for x in map(json.loads, lines)}
+  assert stats['agent_0']['length'] == 1
+  assert stats['agent_1']['length'] == 20
+  assert 'achievement_collect_wood' in stats['agent_1']
+  videos = sorted(path.name for path in tmp_path.glob('*.mp4'))
+  assert len(videos) == 3
+  assert any(name.endswith('-agent_1.mp4') for name in videos)
