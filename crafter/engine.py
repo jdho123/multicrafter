@@ -33,7 +33,9 @@ class World:
   def reset(self, seed=None):
     self.random = np.random.RandomState(seed)
     self.daylight = 0.0
-    self._chunks = collections.defaultdict(set)
+    # Dicts instead of sets keep the objects of a chunk in insertion order, so
+    # that sampling from them does not depend on memory addresses.
+    self._chunks = collections.defaultdict(dict)
     self._objects = [None]
     self._mat_map = np.zeros(self.area, np.uint8)
     self._obj_map = np.zeros(self.area, np.uint32)
@@ -54,14 +56,14 @@ class World:
     index = len(self._objects)
     self._objects.append(obj)
     self._obj_map[tuple(obj.pos)] = index
-    self._chunks[self.chunk_key(obj.pos)].add(obj)
+    self._chunks[self.chunk_key(obj.pos)][obj] = None
 
   def remove(self, obj):
     if obj.removed:
       return
     self._objects[self._obj_map[tuple(obj.pos)]] = None
     self._obj_map[tuple(obj.pos)] = 0
-    self._chunks[self.chunk_key(obj.pos)].remove(obj)
+    del self._chunks[self.chunk_key(obj.pos)][obj]
     obj.removed = True
 
   def move(self, obj, pos):
@@ -75,8 +77,8 @@ class World:
     old_chunk = self.chunk_key(obj.pos)
     new_chunk = self.chunk_key(pos)
     if old_chunk != new_chunk:
-      self._chunks[old_chunk].remove(obj)
-      self._chunks[new_chunk].add(obj)
+      del self._chunks[old_chunk][obj]
+      self._chunks[new_chunk][obj] = None
     obj.pos = pos
 
   def __setitem__(self, pos, material):
