@@ -98,6 +98,48 @@ while not done:
 
 [gym]: https://github.com/openai/gym
 
+## Multiple Agents
+
+`crafter.MultiEnv` puts several players into one shared world. All agents act
+at the same time, once per step, and the world waits for every action. The
+interface follows the parallel API of [PettingZoo][pettingzoo] without
+depending on it:
+
+```py
+import crafter
+
+env = crafter.MultiEnv(
+  n_agents=4,
+  spawn='cluster',      # Or 'scattered' for separate starting areas.
+  give=False,           # Add give_<item> actions to hand items to a player.
+  friendly_fire=False,  # Let the do action damage other players.
+)
+env = crafter.MultiRecorder(env, './path/to/logdir')
+
+obs = env.reset()  # {'agent_0': image, 'agent_1': image, ...}
+while env.agents:
+  actions = {agent: env.action_space.sample() for agent in env.agents}
+  obs, rewards, terminated, truncated, infos = env.step(actions)
+```
+
+- Actions can be given as indices or names, such as `'move_left'`. Agents
+  without an action do nothing that step.
+- Zombies and skeletons go after the nearest living player.
+- An agent whose health reaches zero is terminated and removed from the
+  world. The episode ends when all agents are dead or the length is reached.
+- Players act in a random order each step, so no agent always wins a
+  contested tile or resource. Runs are reproducible from the seed.
+- Besides the fields of the single-agent info, each info contains `facing`,
+  `sleeping`, the semantic map of the agent's view as `local_semantic`, the
+  creatures and players it can see as `nearby`, and the number of agents
+  still `alive`.
+- `env.render()` shows the whole world and `env.render_agent(agent)` shows
+  the view of one agent. Players are tinted in different colors.
+
+To watch random agents, run `python3 -m crafter.run_multi --gui True`.
+
+[pettingzoo]: https://pettingzoo.farama.org/api/parallel/
+
 ## Evaluation
 
 Agents are allowed a budget of 1M environmnent steps and are evaluated by their
