@@ -29,6 +29,9 @@ class Object:
   def health(self, value):
     self.inventory['health'] = max(0, value)
 
+  def damage(self, amount, source):
+    self.health -= amount
+
   @property
   def all_dirs(self):
     return ((-1, 0), (+1, 0), (0, -1), (0, +1))
@@ -64,6 +67,19 @@ class Object:
   def random_dir(self):
     return self.all_dirs[self.random.randint(0, 4)]
 
+  def nearest_player(self, players):
+    # Ties are broken by list order to keep the simulation deterministic. Players
+    # that die during a step stay targetable until they are removed from the
+    # world at the end of the step.
+    best, best_dist = None, np.inf
+    for player in players:
+      if player.removed:
+        continue
+      dist = self.distance(player)
+      if dist < best_dist:
+        best, best_dist = player, dist
+    return best, best_dist
+
 
 class Player(Object):
 
@@ -75,6 +91,12 @@ class Player(Object):
     self.achievements = {name: 0 for name in constants.achievements}
     self.action = 'noop'
     self.sleeping = False
+    # Optional RGB color blended into the texture to tell players apart.
+    self.tint = None
+    # Whether interacting with another player damages them.
+    self.friendly_fire = False
+    # Set to a list by the environment to record what happens to the player.
+    self.events = None
     self._last_health = self.health
     self._hunger = 0
     self._thirst = 0
@@ -95,6 +117,13 @@ class Player(Object):
   @property
   def walkable(self):
     return constants.walkable + ['lava']
+
+  def damage(self, amount, source):
+    before = self.health
+    self.health -= amount
+    if self.events is not None and self.health < before:
+      self.events.append({
+          'type': 'damage', 'amount': before - self.health, 'source': source})
 
   def update(self):
     target = (self.pos[0] + self.facing[0], self.pos[1] + self.facing[1])
@@ -119,6 +148,8 @@ class Player(Object):
         self.sleeping = True
     elif action.startswith('place_'):
       self._place(action[len('place_'):], target, material)
+    elif action.startswith('give_'):
+      self._give(action[len('give_'):], obj)
     elif action.startswith('make_'):
       self._make(action[len('make_'):])
     self._update_life_stats()
@@ -164,7 +195,9 @@ class Player(Object):
       self.health += 1
     if self._recover < -15:
       self._recover = 0
-      self.health -= 1
+      # Name the first necessity that is missing.
+      causes = ('hunger', 'thirst', 'fatigue')
+      self.damage(1, causes[necessities.index(False)])
 
   def _wake_up_when_hurt(self):
     if self.health < self._last_health:
@@ -176,7 +209,7 @@ class Player(Object):
     self.facing = directions[direction]
     self.move(self.facing)
     if self.world[self.pos][0] == 'lava':
-      self.health = 0
+      self.damage(self.health, 'lava')
 
   def _do_object(self, obj):
     damage = max([
@@ -185,6 +218,8 @@ class Player(Object):
         self.inventory['stone_sword'] and 3,
         self.inventory['iron_sword'] and 5,
     ])
+    if isinstance(obj, Player) and self.friendly_fire:
+      obj.damage(damage, getattr(self, 'agent', None) or 'player')
     if isinstance(obj, Plant):
       if obj.ripe:
         obj.grown = 0
@@ -248,6 +283,20 @@ class Player(Object):
       self.world.add(cls(self.world, target))
     self.achievements[f'place_{name}'] += 1
 
+  def _give(self, name, obj):
+    if not isinstance(obj, Player):
+      return
+    if self.inventory[name] < 1:
+      return
+    if obj.inventory[name] >= constants.items[name]['max']:
+      return
+    self.inventory[name] -= 1
+    obj.inventory[name] += 1
+    if obj.events is not None:
+      obj.events.append({
+          'type': 'received', 'item': name, 'amount': 1,
+          'source': getattr(self, 'agent', None) or 'player'})
+
   def _make(self, name):
     nearby, _ = self.world.nearby(self.pos, 1)
     info = constants.make[name]
@@ -281,9 +330,9 @@ class Cow(Object):
 
 class Zombie(Object):
 
-  def __init__(self, world, pos, player):
+  def __init__(self, world, pos, players):
     super().__init__(world, pos)
-    self.player = player
+    self.players = _as_list(players)
     self.health = 5
     self.cooldown = 0
 
@@ -294,29 +343,29 @@ class Zombie(Object):
   def update(self):
     if self.health <= 0:
       self.world.remove(self)
-    dist = self.distance(self.player)
+    target, dist = self.nearest_player(self.players)
     if dist <= 8 and self.random.uniform() < 0.9:
-      self.move(self.toward(self.player, self.random.uniform() < 0.8))
+      self.move(self.toward(target, self.random.uniform() < 0.8))
     else:
       self.move(self.random_dir())
-    dist = self.distance(self.player)
+    target, dist = self.nearest_player(self.players)
     if dist <= 1:
       if self.cooldown:
         self.cooldown -= 1
       else:
-        if self.player.sleeping:
+        if target.sleeping:
           damage = 7
         else:
           damage = 2
-        self.player.health -= damage
+        target.damage(damage, 'zombie')
         self.cooldown = 5
 
 
 class Skeleton(Object):
 
-  def __init__(self, world, pos, player):
+  def __init__(self, world, pos, players):
     super().__init__(world, pos)
-    self.player = player
+    self.players = _as_list(players)
     self.health = 3
     self.reload = 0
 
@@ -328,15 +377,15 @@ class Skeleton(Object):
     if self.health <= 0:
       self.world.remove(self)
     self.reload = max(0, self.reload - 1)
-    dist = self.distance(self.player.pos)
+    target, dist = self.nearest_player(self.players)
     if dist <= 3:
-      moved = self.move(-self.toward(self.player, self.random.uniform() < 0.6))
+      moved = self.move(-self.toward(target, self.random.uniform() < 0.6))
       if moved:
         return
     if dist <= 5 and self.random.uniform() < 0.5:
-      self._shoot(self.toward(self.player))
+      self._shoot(self.toward(target))
     elif dist <= 8 and self.random.uniform() < 0.3:
-      self.move(self.toward(self.player, self.random.uniform() < 0.6))
+      self.move(self.toward(target, self.random.uniform() < 0.6))
     elif self.random.uniform() < 0.2:
       self.move(self.random_dir())
 
@@ -374,7 +423,7 @@ class Arrow(Object):
     target = self.pos + self.facing
     material, obj = self.world[target]
     if obj:
-      obj.health -= 2
+      obj.damage(2, 'arrow')
       self.world.remove(self)
     elif material not in self.walkable:
       self.world.remove(self)
@@ -422,3 +471,11 @@ class Fence(Object):
 
   def update(self):
     pass
+
+
+def _as_list(players):
+  # Accept a single player for backwards compatibility. A list is kept by
+  # reference so that the environment can share it between all creatures.
+  if isinstance(players, Player):
+    return [players]
+  return players

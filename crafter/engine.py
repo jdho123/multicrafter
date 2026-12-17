@@ -33,7 +33,9 @@ class World:
   def reset(self, seed=None):
     self.random = np.random.RandomState(seed)
     self.daylight = 0.0
-    self._chunks = collections.defaultdict(set)
+    # Dicts instead of sets keep the objects of a chunk in insertion order, so
+    # that sampling from them does not depend on memory addresses.
+    self._chunks = collections.defaultdict(dict)
     self._objects = [None]
     self._mat_map = np.zeros(self.area, np.uint8)
     self._obj_map = np.zeros(self.area, np.uint32)
@@ -54,14 +56,14 @@ class World:
     index = len(self._objects)
     self._objects.append(obj)
     self._obj_map[tuple(obj.pos)] = index
-    self._chunks[self.chunk_key(obj.pos)].add(obj)
+    self._chunks[self.chunk_key(obj.pos)][obj] = None
 
   def remove(self, obj):
     if obj.removed:
       return
     self._objects[self._obj_map[tuple(obj.pos)]] = None
     self._obj_map[tuple(obj.pos)] = 0
-    self._chunks[self.chunk_key(obj.pos)].remove(obj)
+    del self._chunks[self.chunk_key(obj.pos)][obj]
     obj.removed = True
 
   def move(self, obj, pos):
@@ -75,8 +77,8 @@ class World:
     old_chunk = self.chunk_key(obj.pos)
     new_chunk = self.chunk_key(pos)
     if old_chunk != new_chunk:
-      self._chunks[old_chunk].remove(obj)
-      self._chunks[new_chunk].add(obj)
+      del self._chunks[old_chunk][obj]
+      self._chunks[new_chunk][obj] = None
     obj.pos = pos
 
   def __setitem__(self, pos, material):
@@ -128,10 +130,19 @@ class Textures:
       self._originals[filename.stem] = image
       self._textures[(filename.stem, image.shape[:2])] = image
 
-  def get(self, name, size):
+  def get(self, name, size, tint=None):
     if name is None:
       name = 'unknown'
     size = int(size[0]), int(size[1])
+    if tint is not None:
+      tint = tuple(int(x) for x in tint)
+      key = name, size, tint
+      if key not in self._textures:
+        image = self.get(name, size).copy()
+        color = 0.6 * image[..., :3] + 0.4 * np.array(tint)
+        image[..., :3] = color.astype(np.uint8)
+        self._textures[key] = image
+      return self._textures[key]
     key = name, size
     if key not in self._textures:
       image = self._originals[name]
@@ -144,7 +155,33 @@ class Textures:
 
 class GlobalView:
 
-  pass
+  # Renders the whole world from above, for example to watch multiple agents.
+  # Unlike the local view, it does not use the world's random state, so
+  # rendering it does not change the simulation.
+
+  def __init__(self, world, textures):
+    self._world = world
+    self._textures = textures
+    self._area = np.array(self._world.area)
+
+  def __call__(self, unit):
+    unit = np.array(unit)
+    canvas = np.zeros(tuple(self._area * unit) + (3,), np.uint8)
+    for x in range(self._area[0]):
+      for y in range(self._area[1]):
+        texture = self._textures.get(self._world[x, y][0], unit)
+        _draw(canvas, np.array([x, y]) * unit, texture)
+    for obj in self._world.objects:
+      texture = self._textures.get(
+          obj.texture, unit, getattr(obj, 'tint', None))
+      _draw_alpha(canvas, obj.pos * unit, texture)
+    return self._light(canvas, self._world.daylight)
+
+  def _light(self, canvas, daylight):
+    night = np.array(ImageEnhance.Color(
+        Image.fromarray(canvas.astype(np.uint8))).enhance(0.4))
+    night = 0.5 * night + 0.5 * np.array((0, 16, 64))
+    return (daylight * canvas + (1 - daylight) * night).astype(np.uint8)
 
 
 class UncoverView:
@@ -177,7 +214,8 @@ class LocalView:
       pos = obj.pos - self._center + self._offset
       if not _inside((0, 0), pos, self._grid):
         continue
-      texture = self._textures.get(obj.texture, unit)
+      texture = self._textures.get(
+          obj.texture, unit, getattr(obj, 'tint', None))
       _draw_alpha(canvas, pos * unit, texture)
     canvas = self._light(canvas, self._world.daylight)
     if player.sleeping:
