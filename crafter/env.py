@@ -68,6 +68,16 @@ class Env(BaseClass):
   def action_names(self):
     return constants.actions
 
+  @property
+  def semantic_names(self):
+    # Maps the values of the semantic map to material and object names. The
+    # value 0 stands for no material, for example outside of the world.
+    names = {
+        index: name for name, index in self._sem_view._mat_ids.items()}
+    for cls, index in self._sem_view._obj_ids.items():
+      names[index] = cls.__name__.lower()
+    return names
+
   def reset(self):
     center = (self._world.area[0] // 2, self._world.area[1] // 2)
     self._episode += 1

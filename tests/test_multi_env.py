@@ -274,3 +274,20 @@ def test_recorder(tmp_path):
   videos = sorted(path.name for path in tmp_path.glob('*.mp4'))
   assert len(videos) == 3
   assert any(name.endswith('-agent_1.mp4') for name in videos)
+
+
+def test_semantic_names():
+  env = crafter.MultiEnv(n_agents=2, seed=0)
+  env.reset()
+  names = env.semantic_names
+  assert names[0] is None
+  assert set(crafter.constants.materials) <= set(names.values())
+  assert {'player', 'zombie', 'cow', 'arrow'} <= set(names.values())
+  _, _, _, _, infos = env.step({})
+  info = infos['agent_0']
+  assert names[info['local_semantic'][4, 3]] == 'player'
+  pos = env.player('agent_0').pos
+  assert names[info['semantic'][tuple(pos)]] == 'player'
+  material = env._world[pos + (1, 0)][0]
+  if env._world[pos + (1, 0)][1] is None:
+    assert names[info['local_semantic'][5, 3]] == material
